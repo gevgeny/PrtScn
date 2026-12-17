@@ -153,8 +153,9 @@ enum KeyMonitor {
             pressed = nil
             return
         }
-        // Fn comes from HID when available; its flagsChanged may be suppressed or duplicated.
-        if e.keyCode == TriggerKey.fnKeyCode && hid != nil { return }
+        if e.keyCode == TriggerKey.fnKeyCode {
+            return fnChanged(down: e.modifierFlags.contains(.function), flags: e.modifierFlags, source: "flagsChanged")
+        }
         guard let key = TriggerKey(keyCode: e.keyCode) else { // Caps Lock, right Control...
             if let pressed { print("[PrtScn] \(pressed) cancelled by other modifier keyCode=\(e.keyCode)") }
             pressed = nil
@@ -245,6 +246,16 @@ enum KeyMonitor {
         return devices.contains { IOHIDDeviceGetProperty($0, kIOHIDVendorIDKey as CFString) as? Int != 0x05AC }
     }
 
+    // Fn arrives from both HID and flagsChanged; the first report of a state wins, the echo is dropped.
+    // Both are needed: HID goes silent under secure input (password fields, Terminal's Secure Keyboard Entry),
+    // flagsChanged can be missing when "Press Globe key to" is "Do Nothing".
+    static func fnChanged(down: Bool, flags: NSEvent.ModifierFlags, source: String) {
+        guard down != globeDown else { return }
+        globeDown = down
+        print("[PrtScn] fn (\(source)) \(down ? "down" : "up")")
+        changed(.fn, down: down, flags: flags)
+    }
+
     // Globe key straight from Apple keyboard HID. macOS can drop the Fn flagsChanged event
     // when "Press Globe key to" is "Do Nothing". Same Input Monitoring permission as the tap.
     static func startGlobe() {
@@ -260,12 +271,7 @@ enum KeyMonitor {
         IOHIDManagerRegisterInputValueCallback(m, { _, result, _, value in
             guard result == kIOReturnSuccess else { return }
             let down = IOHIDValueGetIntegerValue(value) != 0
-            MainActor.assumeIsolated {
-                guard down != KeyMonitor.globeDown else { return }
-                KeyMonitor.globeDown = down
-                print("[PrtScn] fn (HID) \(down ? "down" : "up")")
-                KeyMonitor.changed(.fn, down: down, flags: NSEvent.modifierFlags)
-            }
+            MainActor.assumeIsolated { KeyMonitor.fnChanged(down: down, flags: NSEvent.modifierFlags, source: "HID") }
         }, nil)
         IOHIDManagerScheduleWithRunLoop(m, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         let result = IOHIDManagerOpen(m, IOOptionBits(kIOHIDOptionsTypeNone))

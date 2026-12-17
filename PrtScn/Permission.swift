@@ -80,3 +80,25 @@ extension Action {
         }
     }
 }
+
+// Secure input (password fields, 1Password, Terminal's Secure Keyboard Entry) hides key presses from
+// other apps. Fn and modifiers still arrive as flagsChanged; top-row keys sent as keyDown don't.
+enum SecureInput {
+    // App that turned secure input on, when it blocks an assigned key right now; nil otherwise.
+    // ponytail: assumes top-row keys with a keyCode are blocked and NX system events (nx) aren't; unverified per key.
+    static var blocker: String? {
+        guard Bindings.all.keys.contains(where: { $0.media?.keyCodes.isEmpty == false }), let pid = pid() else { return nil }
+        return NSRunningApplication(processIdentifier: pid)?.localizedName ?? "An app"
+    }
+
+    // IOKit read, no subprocess; cheap enough for the 2 s poll. Same check as Babbler.
+    private static func pid() -> pid_t? {
+        let root = IORegistryGetRootEntry(kIOMainPortDefault)
+        guard root != IO_OBJECT_NULL else { return nil }
+        defer { IOObjectRelease(root) }
+        let users = IORegistryEntryCreateCFProperty(root, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? [[String: Any]]
+        // Our own session only; another logged-in user may have secure input on.
+        return users?.first { $0["kCGSSessionUserIDKey"] as? uid_t == getuid() }?["kCGSSessionSecureInputPID"] as? pid_t
+    }
+}
