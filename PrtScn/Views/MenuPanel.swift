@@ -12,6 +12,7 @@ struct MenuPanel: View {
     @AppStorage("paused") private var paused = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var missing = Permission.missing
+    @State private var blocker = SecureInput.blocker
     @State private var unavailable = Set(TriggerKey.allCases.filter { !$0.available })
     // Three keys per row, like a keyboard: modifiers, then the top row in threes (F1–F3, F4–F6…).
     private static let columns = 3
@@ -36,6 +37,14 @@ struct MenuPanel: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
+                separator
+            }
+            if let blocker {
+                Text("⛔️ \"\(blocker)\" enabled security input mode")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
                 separator
             }
             ForEach(Self.rows, id: \.self) { row in
@@ -78,7 +87,10 @@ struct MenuPanel: View {
         // The panel doesn't activate the app, so controls would draw in their inactive (dimmed) style.
         .environment(\.controlActiveState, .key)
         .onReceive(NotificationCenter.default.publisher(for: Permission.changed)) { _ in
-            withAnimation(.snappy(duration: 0.25)) { missing = Permission.missing }
+            withAnimation(.snappy(duration: 0.25)) {
+                missing = Permission.missing
+                blocker = SecureInput.blocker
+            }
         }
     }
 

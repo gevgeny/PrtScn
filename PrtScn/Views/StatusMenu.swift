@@ -10,6 +10,7 @@ final class StatusMenu: NSObject, NSWindowDelegate {
     // Transparent margin around the panel; the glass shadow is large and soft and is clipped at the window edge.
     private static let shadowRoom: CGFloat = 50
     private var lastMissing = Permission.missing
+    private var lastBlocker = SecureInput.blocker
     private var iconState = ""
     private var aboutWindow: NSWindow?
 
@@ -29,7 +30,7 @@ final class StatusMenu: NSObject, NSWindowDelegate {
         // Pause is stored in UserDefaults by the panel; keep the icon in sync.
         NotificationCenter.default.addObserver(self, selector: #selector(updateIcon), name: UserDefaults.didChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(updateIcon), name: Permission.changed, object: nil)
-        // Grants happen in System Settings with no callback; poll while something is missing.
+        // Grants happen in System Settings and secure input in other apps, with no callback; poll.
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated { StatusMenu.current?.checkPermissions() }
         }
@@ -55,14 +56,16 @@ final class StatusMenu: NSObject, NSWindowDelegate {
     }
 
     private func checkPermissions() {
-        let missing = Permission.missing
-        guard missing != lastMissing else { return }
+        guard Permission.missing != lastMissing || SecureInput.blocker != lastBlocker else { return }
         NotificationCenter.default.post(name: Permission.changed, object: nil)
     }
 
     @objc private func updateIcon() {
         lastMissing = Permission.missing
-        let state = !lastMissing.isEmpty ? "warning" : KeyMonitor.paused ? "paused" : "normal"
+        let blocker = SecureInput.blocker
+        if blocker != lastBlocker { print("[PrtScn] secure input blocking top-row keys: \(blocker ?? "no")") }
+        lastBlocker = blocker
+        let state = !lastMissing.isEmpty || lastBlocker != nil ? "warning" : KeyMonitor.paused ? "paused" : "normal"
         // Any defaults write lands here, including the status bar saving its item position mid-layout;
         // re-setting the same image then triggers a layout recursion warning. (Asset images are new
         // instances per access, so compare the state, not the image.)
@@ -164,7 +167,7 @@ extension NSImage {
         return image
     }()
 
-    // Dimmed icon with a red dot, like Babbler: a permission is missing.
+    // Dimmed icon with a red dot, like Babbler: a permission is missing or secure input blocks a key.
     static let menuBarIconWarning: NSImage = {
         let dotSize: CGFloat = 6
         let overhang: CGFloat = 2 // Dot sticks out right/up; padded on both sides to keep the icon centred.
